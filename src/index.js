@@ -79,9 +79,9 @@ async function main() {
     }
 
     // ==========================================
-    // 2. LOTE DE REUNIONES (Semana actual + 4 semanas a futuro)
+    // 2. LOTE DE REUNIONES (1 semana pasada + actual + 4 semanas a futuro)
     // ==========================================
-    for (let w = 0; w < 5; w++) {
+    for (let w = -1; w < 5; w++) {
       const { year, weekNumber, weekId } = getWeekData(w);
       const meetingsUrl = `https://wol.jw.org/es/wol/meetings/r4/lp-s/${year}/${weekNumber}`;
       console.log(`\nProcesando Semana ${weekNumber} (${year})...`);
