@@ -63,8 +63,8 @@ async function scrapeWatchtowerData(page, url) {
         let song2 = getText(document.getElementById('tt37'));
         if (!song2.includes('CANCIÓN')) {
             const allP = document.querySelectorAll('p');
-            for(let i = allP.length - 1; i >= 0; i--) {
-                if(allP[i].innerText.includes('CANCIÓN')) {
+            for (let i = allP.length - 1; i >= 0; i--) {
+                if (allP[i].innerText.includes('CANCIÓN')) {
                     song2 = allP[i].innerText.trim();
                     break;
                 }
@@ -95,18 +95,82 @@ async function scrapeWatchtowerData(page, url) {
 
         const blocks = [];
         const articleContainer = document.querySelector('.article') || document.querySelector('.bodyTxt') || document.body;
-        const elements = articleContainer.querySelectorAll('h2, h3, figure img');
 
-        for(let j = 0; j < elements.length; j++) {
+        // 1. Actualizamos los selectores
+        const elements = articleContainer.querySelectorAll('h2, h3, figure, p.qu');
+
+        for (let j = 0; j < elements.length; j++) {
             const el = elements[j];
             const tag = el.tagName.toUpperCase();
 
             if (tag === 'H2' || tag === 'H3') {
                 const text = getText(el);
-                if(text.length > 0 && text !== title) blocks.push({ type: 'subtitle', content: text });
-            } else if (tag === 'IMG') {
-                const src = el.src || el.getAttribute('data-img-uri') || '';
-                if (src) blocks.push({ type: 'image', url: src });
+                if (text.length > 0 && text !== title) {
+                    // 2. Diferenciar si es un título de recuadro
+                    const isBox = el.closest('.boxSupplement') !== null;
+                    blocks.push({
+                        type: isBox ? 'boxTitle' : 'subtitle',
+                        content: text
+                    });
+                }
+            } else if (tag === 'FIGURE') {
+                const img = el.querySelector('img');
+                if (img) {
+                    const src = img.src || img.getAttribute('data-img-uri') || '';
+                    // 3. Extraer el figcaption
+                    const figcaption = el.querySelector('figcaption');
+                    const captionText = figcaption ? getText(figcaption) : null;
+
+                    if (src) {
+                        blocks.push({
+                            type: 'image',
+                            url: src,
+                            caption: captionText
+                        });
+                    }
+                }
+            } else if (tag === 'P' && el.classList.contains('qu')) {
+                const text = getText(el);
+                let paragraphsArr = [];
+
+                // 4. Regex mejorado: permite 1 o más caracteres de separación (espacios, comas, guiones) entre los dígitos
+                const rawNumbersMatch = text.match(/^(\d+(?:[\s\u00A0,\-\u2013\u2014]+\d+)*)\./);
+
+                if (rawNumbersMatch) {
+                    // Normalizamos distintos tipos de guiones a un guion simple "-"
+                    // y eliminamos de tajo cualquier carácter que no sea un número, una coma o un guion
+                    const numStr = rawNumbersMatch[1]
+                        .replace(/[\u2013\u2014]/g, '-')
+                        .replace(/[^\d,\-]/g, '');
+
+                    const parts = numStr.split(',');
+
+                    for (let p = 0; p < parts.length; p++) {
+                        const part = parts[p];
+                        if (part.includes('-')) {
+                            // Es un rango (ej. 1-3). Expandimos el rango.
+                            const bounds = part.split('-');
+                            const start = parseInt(bounds[0], 10);
+                            const end = parseInt(bounds[1], 10);
+
+                            // Previene errores si el rango está mal formateado (ej. "3-")
+                            if (!isNaN(start) && !isNaN(end)) {
+                                for (let i = start; i <= end; i++) {
+                                    paragraphsArr.push(i);
+                                }
+                            }
+                        } else if (part) {
+                            // Es un número individual
+                            paragraphsArr.push(parseInt(part, 10));
+                        }
+                    }
+                }
+
+                blocks.push({
+                    type: 'question',
+                    paragraphs: paragraphsArr,
+                    content: text
+                });
             }
         }
 
@@ -148,20 +212,20 @@ async function scrapeMidweekData(page, url) {
 
     return await page.evaluate(() => {
         function getText(el) { return el ? (el.innerText || el.textContent).replace(/\s+/g, ' ').trim() : ''; }
-        
+
         function extractMedia(element, obj, prepend) {
-            if(!element) return;
+            if (!element) return;
             const links = element.querySelectorAll('a');
-            for(let v=0; v<links.length; v++) {
+            for (let v = 0; v < links.length; v++) {
                 const href = links[v].href;
-                if(href && (href.toLowerCase().includes('video') || getText(links[v]).toLowerCase().includes('video'))) {
+                if (href && (href.toLowerCase().includes('video') || getText(links[v]).toLowerCase().includes('video'))) {
                     if (prepend) obj.videos.unshift(href); else obj.videos.push(href);
                 }
             }
             const imgs = element.querySelectorAll('img');
-            for(let i=0; i<imgs.length; i++) {
+            for (let i = 0; i < imgs.length; i++) {
                 const src = imgs[i].src || imgs[i].getAttribute('data-img-uri');
-                if(src) {
+                if (src) {
                     if (prepend) obj.images.unshift({ type: 'image', url: src }); else obj.images.push({ type: 'image', url: src });
                 }
             }
@@ -208,10 +272,10 @@ async function scrapeMidweekData(page, url) {
                         if (songRegex.test(parts[p])) { cleanSong = parts[p].trim(); break; }
                     }
                 } else { cleanSong = cleanSong.trim(); }
-                
+
                 const songNumMatch = cleanSong.match(/\d+/);
                 if (songNumMatch) cleanSong = songNumMatch[0];
-                
+
                 if (result.songs.length === 0 || result.songs[result.songs.length - 1] !== cleanSong) {
                     result.songs.push(cleanSong);
                 }
@@ -222,7 +286,7 @@ async function scrapeMidweekData(page, url) {
             if (match) {
                 const num = parseInt(match[1]);
                 const cleanTitle = match[2];
-                if (processedNums.indexOf(num) !== -1) continue; 
+                if (processedNums.indexOf(num) !== -1) continue;
                 processedNums.push(num);
 
                 let container = el;
@@ -234,7 +298,7 @@ async function scrapeMidweekData(page, url) {
                     let prev = container.previousElementSibling;
                     while (prev && !['H1', 'H2', 'H3', 'H4'].includes(prev.tagName)) {
                         if (prev.querySelector('strong') && getText(prev.querySelector('strong')).match(/^\d+\./)) break;
-                        extractMedia(prev, itemObj, true); 
+                        extractMedia(prev, itemObj, true);
                         prev = prev.previousElementSibling;
                     }
                 }
