@@ -56,6 +56,7 @@ async function main() {
       const dateId = parseInt(`${year}${month.toString().padStart(2, '0')}${day.toString().padStart(2, '0')}`);
 
       // --- NUEVO: Intercepción de la fecha de la Conmemoración ---
+      // --- Proximamente añadiré la fecha de los próximos 3 años ---
       if (!extractedMemorialDateId) {
         const fullText = `${dailyTextData.scrapedDate} ${dailyTextData.scripture} ${dailyTextData.body} ${dailyTextData.additional || ''}`;
         const memorialMatch = fullText.match(/FECHA DE LA CONMEMORACIÓN.*?(\d{1,2})\s+de\s+([a-z]+)/i);
