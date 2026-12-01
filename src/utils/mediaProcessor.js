@@ -1,66 +1,93 @@
-const axios = require('axios');
 const sharp = require('sharp');
 
-async function processImageToBase64(urlStr) {
+// Ajusta estos dos valores si luego quieres más o menos peso/nitidez
+const IMAGE_WIDTH = 800;
+const IMAGE_QUALITY = 75;
+
+async function processImageToBase64(page, urlStr) {
   if (!urlStr) return null;
 
-  // Limpiamos espacios y posibles residuos por seguridad
   const cleanUrlStr = urlStr.trim().replace(/[:\s]+$/, '');
 
   try {
-    const fullUrl = cleanUrlStr.startsWith('http') ? cleanUrlStr : `https://wol.jw.org${cleanUrlStr}`;
-    
-    // Añadimos cabeceras de navegador para evitar que el servidor bloquee la descarga (0 bytes)
-    const response = await axios.get(fullUrl, { 
-      responseType: 'arraybuffer',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8',
-        'Accept-Encoding': 'gzip, deflate, br',
-        'Referer': 'https://wol.jw.org/'
-      }
-    });
+    const fullUrl = cleanUrlStr.startsWith('http')
+      ? cleanUrlStr
+      : `https://wol.jw.org${cleanUrlStr}`;
 
-    // Validamos que el búfer no esté vacío antes de pasarlo a sharp
-    if (!response.data || response.data.length === 0) {
-      throw new Error("El servidor devolvió un archivo vacío (0 bytes).");
+    // Descargamos la imagen desde el propio navegador Puppeteer (hereda cookies y sesión)
+    const downloadResult = await page.evaluate(async (url) => {
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) {
+          return { error: `HTTP ${res.status} ${res.statusText}` };
+        }
+
+        const contentType = res.headers.get('content-type') || '';
+        const blob = await res.blob();
+
+        if (blob.size === 0) {
+          return { error: `El servidor devolvió 0 bytes (Content-Type: ${contentType})` };
+        }
+
+        if (!contentType.startsWith('image/')) {
+          return { error: `La respuesta no es una imagen (Content-Type: ${contentType})` };
+        }
+
+        const base64Data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result.split(',')[1]);
+          reader.onerror = () => reject(new Error('Error leyendo el archivo en el navegador'));
+          reader.readAsDataURL(blob);
+        });
+
+        return { base64Data };
+      } catch (err) {
+        return { error: err.message };
+      }
+    }, fullUrl);
+
+    if (downloadResult.error) {
+      throw new Error(downloadResult.error);
     }
 
-    const buffer = await sharp(response.data)
-      .resize({ width: 300, withoutEnlargement: true })
-      .webp({ quality: 40 })
+    const inputBuffer = Buffer.from(downloadResult.base64Data, 'base64');
+
+    const outputBuffer = await sharp(inputBuffer)
+      .resize({ width: IMAGE_WIDTH, withoutEnlargement: true })
+      .webp({ quality: IMAGE_QUALITY, effort: 6 })
       .toBuffer();
-      
-    return `data:image/webp;base64,${buffer.toString('base64')}`;
+
+    return `data:image/webp;base64,${outputBuffer.toString('base64')}`;
   } catch (error) {
     console.error(`Error procesando imagen ${cleanUrlStr}:`, error.message);
-    return null; // Si falla, devuelve null para que el proceso no se detenga
+    return null;
   }
 }
 
 /**
- * Recorre recursivamente un objeto o arreglo y procesa los bloques de imagen.
+ * Recorre los bloques de La Atalaya y procesa las imágenes.
  */
-async function processMediaInBlocks(blocks) {
-    if (!blocks || !Array.isArray(blocks)) return;
-    
-    for (let block of blocks) {
-        if (block.type === 'image' && block.url) {
-            block.base64 = await processImageToBase64(block.url);
-        }
+async function processMediaInBlocks(page, blocks) {
+  if (!blocks || !Array.isArray(blocks)) return;
+
+  for (let block of blocks) {
+    if (block.type === 'image' && block.url) {
+      block.base64 = await processImageToBase64(page, block.url);
     }
+  }
 }
 
 /**
- * Procesa las imágenes anidadas en los items de Vida y Ministerio
+ * Procesa las imágenes anidadas en los items de Vida y Ministerio.
  */
-async function processMeetingItemsMedia(items) {
-    if (!items || !Array.isArray(items)) return;
-    for (let item of items) {
-        if (item.images && Array.isArray(item.images)) {
-            await processMediaInBlocks(item.images);
-        }
+async function processMeetingItemsMedia(page, items) {
+  if (!items || !Array.isArray(items)) return;
+
+  for (let item of items) {
+    if (item.images && Array.isArray(item.images)) {
+      await processMediaInBlocks(page, item.images);
     }
+  }
 }
 
 module.exports = { processMediaInBlocks, processMeetingItemsMedia };

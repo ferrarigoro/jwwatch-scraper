@@ -96,7 +96,7 @@ async function main() {
       if (wtLinkData.hasArticle && wtLinkData.link) {
         const wtData = await scrapeWatchtowerData(page, wtLinkData.link);
         weeklySongsRaw.push(wtData.song1, wtData.song2);
-        await processMediaInBlocks(wtData.contentBlocks);
+        await processMediaInBlocks(page, wtData.contentBlocks);
         finalWtModel = {
           weekId, weekRange: wtData.weekRange || wtLinkData.weekRange, hasArticle: true, articleLink: wtLinkData.link, title: wtData.title, themeScripture: wtData.themeScripture || null, theme: wtData.theme || null, source: wtData.source || null, articleContent: wtData.contentBlocks, reviewTitle: wtData.reviewTitle || null, reviewItems: wtData.reviewItems || null
         };
@@ -109,9 +109,9 @@ async function main() {
       if (vymLinkData.hasMeeting && vymLinkData.link) {
         const vymData = await scrapeMidweekData(page, vymLinkData.link);
         if (vymData.songs) weeklySongsRaw.push(...vymData.songs);
-        await processMeetingItemsMedia(vymData.treasures);
-        await processMeetingItemsMedia(vymData.ministry);
-        await processMeetingItemsMedia(vymData.life);
+        await processMeetingItemsMedia(page, vymData.treasures);
+        await processMeetingItemsMedia(page, vymData.ministry);
+        await processMeetingItemsMedia(page, vymData.life);
         finalVymModel = {
           weekId, weekRange: vymData.weekRange || wtLinkData.weekRange, meetingLink: vymLinkData.link, bibleReading: vymData.bibleReading || null, hasMeeting: true, treasuresItems: vymData.treasures, ministryItems: vymData.ministry, lifeItems: vymData.life
         };
