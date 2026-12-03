@@ -7,29 +7,22 @@ on:
   # Permite ejecutar el script manualmente
   workflow_dispatch:
 
-# Necesitamos dar permisos a la Action para que pueda subir los archivos a GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Permite que solo se ejecute un deploy a la vez
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  scrape-and-deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  scrape:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout del código
         uses: actions/checkout@v4
 
-      # NUEVO PASO: Clonar el CSV privado de forma invisible
       - name: Descargar Banco de Preguntas Privado
         run: |
           git clone https://${{ secrets.DATA_REPO_TOKEN }}@github.com/ferrarigoro/jwwatch-database.git ./private_data
@@ -37,14 +30,13 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20' # LTS
+          node-version: '20'
           cache: 'npm'
 
       - name: Instalar dependencias
         run: npm ci
 
       - name: Ejecutar Scraper
-        # Esto generará los JSONs en la carpeta "output"
         run: npm start
 
       - name: Configurar GitHub Pages
@@ -53,9 +45,15 @@ jobs:
       - name: Subir artefacto (Carpeta Output)
         uses: actions/upload-pages-artifact@v3
         with:
-          # Le decimos a GitHub que la carpeta que servirá como web es "output"
           path: './output'
 
+  deploy:
+    needs: scrape
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Desplegar a GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
